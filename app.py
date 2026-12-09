@@ -20,6 +20,24 @@ st.set_page_config(page_title="한국 동전 합계")
 st.title("한국 동전 합계")
 
 
+def _draw_difference_circles(
+	image: np.ndarray,
+	boxes: list[DifferenceBox],
+	found: set[int],
+	reveal_unfound: bool = False,
+) -> np.ndarray:
+	annotated = image.copy()
+	for index, box in enumerate(boxes):
+		is_found = index in found
+		if not is_found and not reveal_unfound:
+			continue
+		center = (box.x + box.width // 2, box.y + box.height // 2)
+		radius = math.ceil(math.hypot(box.width / 2, box.height / 2)) + 5
+		color = (0, 180, 0) if is_found else (0, 0, 220)
+		cv2.circle(annotated, center, radius, color, 3)
+	return annotated
+
+
 def _render_coin_counter() -> None:
 	input_mode = st.radio("사진 입력", ("예제", "파일 업로드", "카메라"), horizontal=True)
 	selected_example = None
@@ -144,30 +162,23 @@ def _render_difference_round(
 		if elapsed >= GAME_DURATION_SECONDS:
 			finished = True
 			st.session_state.diff_game_finished = True
+			st.session_state.diff_game_finished_at = started_at + GAME_DURATION_SECONDS
 			st.session_state.diff_game_feedback = ("warning", "시간이 끝났습니다.")
 			st.rerun()
 
 	columns = st.columns(2)
 	if finished:
-		reveal = image_a.copy()
-		for index, box in enumerate(detected_boxes):
-			color = (0, 180, 0) if index in found else (0, 0, 220)
-			cv2.rectangle(
-				reveal,
-				(box.x, box.y),
-				(box.x + box.width, box.y + box.height),
-				color,
-				2,
-			)
+		reveal = _draw_difference_circles(image_a, detected_boxes, found, reveal_unfound=True)
 		columns[0].image(
 			cv2.cvtColor(reveal, cv2.COLOR_BGR2RGB),
 			caption=f"A 사진 | 검출 영역 {len(detected_boxes)}개",
 			width=GAME_IMAGE_WIDTH,
 		)
 	else:
+		annotated_a = _draw_difference_circles(image_a, detected_boxes, found)
 		with columns[0]:
 			click = streamlit_image_coordinates(
-				cv2.cvtColor(image_a, cv2.COLOR_BGR2RGB),
+				cv2.cvtColor(annotated_a, cv2.COLOR_BGR2RGB),
 				width=GAME_IMAGE_WIDTH,
 				height=GAME_IMAGE_HEIGHT,
 				key=f"diff-game-{pair}-{round_id}",
@@ -192,6 +203,7 @@ def _render_difference_round(
 					st.session_state.diff_game_found = found
 					if len(found) == len(detected_boxes):
 						st.session_state.diff_game_finished = True
+						st.session_state.diff_game_finished_at = time.monotonic()
 						st.session_state.diff_game_feedback = ("success", "모든 차이를 찾았습니다!")
 						st.rerun()
 					else:
@@ -208,7 +220,9 @@ def _render_difference_round(
 	if started_at is None:
 		st.info("게임 시작을 눌러 60초 안에 차이를 찾아보세요.")
 	else:
-		elapsed = time.monotonic() - started_at
+		finished_at = st.session_state.get("diff_game_finished_at")
+		clock_now = finished_at if finished and finished_at is not None else time.monotonic()
+		elapsed = clock_now - started_at
 		remaining = max(0, GAME_DURATION_SECONDS - math.floor(elapsed))
 		st.progress(remaining / GAME_DURATION_SECONDS, text=f"남은 시간 {remaining}초")
 		st.metric("찾은 차이", f"{len(found)}/{len(detected_boxes)}")
@@ -226,6 +240,7 @@ with game_tab:
 	st.session_state.setdefault("diff_game_finished", False)
 	st.session_state.setdefault("diff_game_found", set())
 	st.session_state.setdefault("diff_game_feedback", None)
+	st.session_state.setdefault("diff_game_finished_at", None)
 	st.session_state.setdefault("diff_game_last_event", None)
 	st.session_state.setdefault("diff_game_round_id", 0)
 
@@ -246,6 +261,7 @@ with game_tab:
 		st.session_state.diff_game_finished = False
 		st.session_state.diff_game_found = set()
 		st.session_state.diff_game_feedback = None
+		st.session_state.diff_game_finished_at = None
 		st.session_state.diff_game_last_event = None
 		st.session_state.diff_game_round_id += 1
 
