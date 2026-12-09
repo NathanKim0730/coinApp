@@ -1,0 +1,5 @@
+streamlit
+opencv-python
+numpy
+pytest
+streamlit-image-coordinates==0.4.1
