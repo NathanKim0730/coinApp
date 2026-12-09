@@ -1,4 +1,5 @@
 import csv
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -151,6 +152,34 @@ def find_difference_at(x: int, y: int, boxes: list[DifferenceBox]) -> int | None
         if box.x <= x < box.x + box.width and box.y <= y < box.y + box.height:
             return index
     return None
+
+
+def draw_difference_circles(
+    image: np.ndarray,
+    boxes: list[DifferenceBox],
+    found: set[int],
+    reveal_unfound: bool = False,
+) -> np.ndarray:
+    annotated = image.copy()
+    for index, box in enumerate(boxes):
+        is_found = index in found
+        if not is_found and not reveal_unfound:
+            continue
+        center = (box.x + box.width // 2, box.y + box.height // 2)
+        radius = math.ceil(math.hypot(box.width / 2, box.height / 2)) + 5
+        color = (0, 180, 0) if is_found else (0, 0, 220)
+        cv2.circle(annotated, center, radius, color, 3)
+    return annotated
+
+
+def remaining_game_seconds(
+    started_at: float,
+    now: float,
+    duration: int,
+    finished_at: float | None = None,
+) -> int:
+    clock_now = finished_at if finished_at is not None else now
+    return max(0, duration - math.floor(clock_now - started_at))
 
 
 def evaluate_difference_boxes(

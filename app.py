@@ -1,5 +1,4 @@
 from collections import Counter
-import math
 import time
 
 import cv2
@@ -8,7 +7,14 @@ import streamlit as st
 from coin_data import load_coin_examples
 from coin_detector import classify_coin, detect_coin_candidates
 from coin_evaluation import evaluate_coin_result
-from diff_finder import DifferenceBox, detect_difference_boxes, find_difference_at, load_difference_examples
+from diff_finder import (
+	DifferenceBox,
+	detect_difference_boxes,
+	draw_difference_circles,
+	find_difference_at,
+	load_difference_examples,
+	remaining_game_seconds,
+)
 from streamlit_image_coordinates import streamlit_image_coordinates
 
 
@@ -18,24 +24,6 @@ GAME_IMAGE_HEIGHT = 240
 
 st.set_page_config(page_title="한국 동전 합계")
 st.title("한국 동전 합계")
-
-
-def _draw_difference_circles(
-	image: np.ndarray,
-	boxes: list[DifferenceBox],
-	found: set[int],
-	reveal_unfound: bool = False,
-) -> np.ndarray:
-	annotated = image.copy()
-	for index, box in enumerate(boxes):
-		is_found = index in found
-		if not is_found and not reveal_unfound:
-			continue
-		center = (box.x + box.width // 2, box.y + box.height // 2)
-		radius = math.ceil(math.hypot(box.width / 2, box.height / 2)) + 5
-		color = (0, 180, 0) if is_found else (0, 0, 220)
-		cv2.circle(annotated, center, radius, color, 3)
-	return annotated
 
 
 def _render_coin_counter() -> None:
@@ -168,14 +156,14 @@ def _render_difference_round(
 
 	columns = st.columns(2)
 	if finished:
-		reveal = _draw_difference_circles(image_a, detected_boxes, found, reveal_unfound=True)
+		reveal = draw_difference_circles(image_a, detected_boxes, found, reveal_unfound=True)
 		columns[0].image(
 			cv2.cvtColor(reveal, cv2.COLOR_BGR2RGB),
 			caption=f"A 사진 | 검출 영역 {len(detected_boxes)}개",
 			width=GAME_IMAGE_WIDTH,
 		)
 	else:
-		annotated_a = _draw_difference_circles(image_a, detected_boxes, found)
+		annotated_a = draw_difference_circles(image_a, detected_boxes, found)
 		with columns[0]:
 			click = streamlit_image_coordinates(
 				cv2.cvtColor(annotated_a, cv2.COLOR_BGR2RGB),
@@ -221,9 +209,12 @@ def _render_difference_round(
 		st.info("게임 시작을 눌러 60초 안에 차이를 찾아보세요.")
 	else:
 		finished_at = st.session_state.get("diff_game_finished_at")
-		clock_now = finished_at if finished and finished_at is not None else time.monotonic()
-		elapsed = clock_now - started_at
-		remaining = max(0, GAME_DURATION_SECONDS - math.floor(elapsed))
+		remaining = remaining_game_seconds(
+			started_at,
+			time.monotonic(),
+			GAME_DURATION_SECONDS,
+			finished_at if finished else None,
+		)
 		st.progress(remaining / GAME_DURATION_SECONDS, text=f"남은 시간 {remaining}초")
 		st.metric("찾은 차이", f"{len(found)}/{len(detected_boxes)}")
 	if feedback:
